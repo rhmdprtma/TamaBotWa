@@ -12,7 +12,7 @@ import makeWASocket, {
     makeCacheableSignalKeyStore,
     fetchLatestBaileysVersion,
     downloadContentFromMessage
-} from '@adiwajshing/baileys'
+} from '@whiskeysockets/baileys'
 
 import { smsg } from './lib/myfunc.js'
 import config from './config.js'
