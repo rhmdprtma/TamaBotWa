@@ -1,4 +1,5 @@
 import axios from 'axios'
+import { toAudio } from '../../lib/converter.js'
 
 let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
     let isDracin = command === 'dracin'
@@ -13,10 +14,9 @@ let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
             teks = split.slice(1).join(' ')
         }
     }
-
     if (isDracin) voice = 'laki'
 
-    if (!teks) return RaplyGwe(`Kirim teks nya bung!\n\nContoh:\n*${usedPrefix}tts* Halo semuanya, selamat datang di Pontianak\n*${usedPrefix}tts cewe* Halo aku cewe cantik\n*${usedPrefix}dracin* Halo semuanya, kali ini mimin akan membahas orang terganteng di dunia yaitu Rahmad Pratama`)
+    if (!teks) return RaplyGwe(`Kirim teks nya bung!\n\nContoh:\n*${usedPrefix}dracin* Halo tod ngentod`)
 
     if (teks.length > 500) return RaplyGwe('Teks kepanjangan bung, max 500 karakter!')
 
@@ -32,20 +32,33 @@ let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
         })
 
         let audio = Buffer.from(res.data)
-        if (!audio.length || audio.length < 1000) throw new Error('Audio kosong dari API')
+
+        // CEK: Kalo API ngasih HTML error, bukan audio, jangan dikirim!
+        // HTML error itu biasanya mulai dari "<" atau "{"
+        let head = audio.slice(0, 20).toString()
+        if (head.includes('<html') || head.includes('{"status') || audio.length < 5000) {
+            throw new Error('API ngasih error, bukan audio. Apikey lu mungkin abis / limit.')
+        }
+
+        // INI KUNCINYA: Convert MP3 -> OPUS biar bisa jadi VN
+        try {
+            audio = await toAudio(audio, 'mp3')
+        } catch (e) {
+            console.log('Convert gagal, kirim mentah:', e.message)
+        }
 
         await conn.sendMessage(m.chat, {
             audio,
-            mimetype: 'audio/mpeg',
-            fileName: 'tts.mp3',
-            ptt: true
+            mimetype: 'audio/ogg; codecs=opus', // WAJIB opus kalo ptt: true
+            ptt: true,
+            fileName: 'dracin.opus'
         }, { quoted: m })
 
         await m.react('✅').catch(() => {})
     } catch (e) {
-        console.error('[tts mctama]', e.message)
+        console.error('[dracin mctama]', e.message)
         await m.react('❌').catch(() => {})
-        await RaplyGwe(`Gagal bikin suara bung!\nAPI nya lagi down atau apikey nya abis.\nError: ${e.message}`)
+        await RaplyGwe(`Gagal bikin suara bung!\n${e.message}`)
     }
 }
 
