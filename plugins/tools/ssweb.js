@@ -1,4 +1,5 @@
 import config from '../../config.js'
+import axios from 'axios'
 
 let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
     let url = (text || m.quoted?.text || '').trim().split(/\s+/)[0]
@@ -14,17 +15,21 @@ let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
 
     await m.react('🕒')
 
-    // GRATIS TANPA APIKEY - 2 Cadangan
-    // 1. thum.io (utama) - 2. wordpress mshots (cadangan)
-    const cleanUrl = url.replace(/^https?:\/\//i, '')
-    const shot1 = `https://image.thum.io/get/width/1200/crop/800/fullpage/${url}`
-    const shot2 = `https://s0.wordpress.com/mshots/v1/${encodeURIComponent(url)}?w=1200`
+    // 3 Layanan cadangan - Microlink paling stabil
+    const shot1 = `https://api.microlink.io/?url=${encodeURIComponent(url)}&screenshot=true&meta=false&embed=screenshot.url`
+    const shot2 = `https://image.thum.io/get/width/1200/crop/800/fullpage/${url}`
+    const shot3 = `https://s0.wordpress.com/mshots/v1/${encodeURIComponent(url)}?w=1200`
 
-    // Coba kirim pake thum.io dulu, kalo gagal pake mshots
-    for (const image of [shot1, shot2]) {
+    for (const image of [shot1, shot2, shot3]) {
         try {
+            // Download dulu jadi buffer, biar ketauan kalo gambarnya rusak
+            let res = await axios.get(image, { responseType: 'arraybuffer', timeout: 30000, headers: { 'User-Agent': 'Mozilla/5.0' } })
+            let buffer = Buffer.from(res.data)
+            // Kalo ukurannya kecil banget, berarti itu bukan gambar beneran (error page)
+            if (buffer.length < 5000) throw new Error('Gambar terlalu kecil / error')
+            
             await conn.sendMessage(m.chat, {
-                image: { url: image },
+                image: buffer,
                 caption: `✅ *Screenshot Website*\n🔗 ${url}`,
                 contextInfo: {
                     forwardingScore: 9,
