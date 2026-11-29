@@ -16,7 +16,21 @@ const MAX_VISUAL = 10
 if (!globalThis.__audioStickerSessions) globalThis.__audioStickerSessions = new Map()
 const sessions = globalThis.__audioStickerSessions
 
-function ensurePatched() {}
+function ensurePatched() {
+  try {
+    if (proto.StickerMessage && !proto.StickerMessage.fields?.audioMessage) {
+      proto.StickerMessage.fields.audioMessage = { type: 'AudioMessage', id: 15, rule: 'optional' }
+    }
+    if (proto.Message && !proto.Message.fields?.audioStickerMessage) {
+      proto.Message.fields.audioStickerMessage = { type: 'AudioStickerMessage', id: 200, rule: 'optional' }
+    }
+    if (!proto.AudioStickerMessage) {
+      proto.AudioStickerMessage = { fields: { message: { type: 'Message', id: 1, rule: 'optional' } } }
+    if (proto.AudioStickerMessage && !proto.AudioStickerMessage.fields?.message) {
+      proto.AudioStickerMessage.fields.message = { type: 'Message', id: 1, rule: 'optional' }
+    }
+  } catch (e) { console.log('[audiosticker patch]', e.message) }
+}
 function getSessionKey(m) { return `${m.chat}:${m.sender}` }
 function clearUserSession(key) { const e = sessions.get(key); if (e?.timer) clearTimeout(e.timer); sessions.delete(key) }
 
@@ -94,16 +108,18 @@ async function buildAudio(client, buffer, ext, fallback) {
 }
 
 async function sendAudioSticker(client, chat, stickerBuf, isAnimated, audioMsg) {
+  ensurePatched()
   const prepared = await prepareWAMessageMedia({ sticker: stickerBuf, isAnimated }, { upload: client.waUploadToServer })
   prepared.stickerMessage.isAnimated = Boolean(isAnimated)
   prepared.stickerMessage.audioMessage = audioMsg
   const msg = generateWAMessageFromContent(chat, {
-    stickerMessage: prepared.stickerMessage
+    audioStickerMessage: { message: { stickerMessage: prepared.stickerMessage } }
   }, { userJid: client.user.id })
   await client.relayMessage(chat, msg.message, { messageId: msg.key.id })
 }
 
 let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
+  ensurePatched()
   const client = conn
   const send = (t) => RaplyGwe(t)
   const react = async (e) => { try { await m.react(e) } catch { try { await client.sendMessage(m.chat, { react: { text: e, key: m.key } }) } catch {} } }
