@@ -1,4 +1,4 @@
-import { prepareWAMessageMedia, proto, downloadContentFromMessage } from '@adiwajshing/baileys'
+import { prepareWAMessageMedia, proto, downloadContentFromMessage, generateWAMessageFromContent } from '@whiskeysockets/baileys'
 import { randomBytes } from 'crypto'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
@@ -10,48 +10,13 @@ let ffmpegBin = 'ffmpeg'
 try { const installer = (await import('@ffmpeg-installer/ffmpeg')).default; if (installer.path) ffmpegBin = installer.path } catch {}
 const execFileAsync = promisify(execFile)
 
-// ===== MAX SESUAI MAU LU =====
-const MAX_DURATION = 60 // audio max 60 detik
-const MAX_VISUAL = 10 // visual stiker cuma 10 detik biar gak jebol 880KB, di-loop
+const MAX_DURATION = 60
+const MAX_VISUAL = 10
 
 if (!globalThis.__audioStickerSessions) globalThis.__audioStickerSessions = new Map()
 const sessions = globalThis.__audioStickerSessions
 
-function patchProtoInstance(p) {
-  const M = p?.Message
-  if (!M || M.__audioStickerPatchedV3) return
-  if (M.StickerMessage) {
-    const prev = M.StickerMessage.encode
-    M.StickerMessage.encode = function (message, writer) {
-      const audio = message?.audioMessage
-      if (audio && Object.prototype.hasOwnProperty.call(message, 'audioMessage')) delete message.audioMessage
-      const w = prev.call(this, message, writer)
-      if (audio && M.AudioMessage) { message.audioMessage = audio; M.AudioMessage.encode(audio, w.uint32(210).fork()).ldelim() }
-      return w
-    }
-    if (typeof M.StickerMessage.fromObject === 'function') {
-      const prevFrom = M.StickerMessage.fromObject
-      M.StickerMessage.fromObject = function (object) {
-        const msg = prevFrom.call(this, object)
-        if (object?.audioMessage) msg.audioMessage = M.AudioMessage?.fromObject ? M.AudioMessage.fromObject(object.audioMessage) : object.audioMessage
-        return msg
-      }
-    }
-  }
-  const prevMsgEncode = M.encode
-  M.encode = function (message, writer) {
-    const asm = message?.audioStickerMessage
-    if (asm) {
-      if (Object.prototype.hasOwnProperty.call(message, 'stickerMessage')) delete message.stickerMessage
-      if (Object.prototype.hasOwnProperty.call(message, 'audioStickerMessage')) delete message.audioStickerMessage
-    }
-    const w = prevMsgEncode.call(this, message, writer)
-    if (asm && M.FutureProofMessage) { message.audioStickerMessage = asm; M.FutureProofMessage.encode(asm, w.uint32(1074).fork()).ldelim() }
-    return w
-  }
-  M.__audioStickerPatchedV3 = true
-}
-function ensurePatched() { patchProtoInstance(proto) }
+function ensurePatched() {}
 function getSessionKey(m) { return `${m.chat}:${m.sender}` }
 function clearUserSession(key) { const e = sessions.get(key); if (e?.timer) clearTimeout(e.timer); sessions.delete(key) }
 
@@ -127,21 +92,15 @@ async function buildAudio(client, buffer, ext, fallback) {
   if (!audioMessage.waveform?.length) audioMessage.waveform = genWave(ogg)
   return audioMessage
 }
+
 async function sendAudioSticker(client, chat, stickerBuf, isAnimated, audioMsg) {
-  ensurePatched()
   const prepared = await prepareWAMessageMedia({ sticker: stickerBuf, isAnimated }, { upload: client.waUploadToServer })
   prepared.stickerMessage.isAnimated = Boolean(isAnimated)
-  // AUDIO SEJAJAR SAMA STIKER, BUKAN DI DALEM STIKER - BIAR ADA ICON SPEAKER
-  const payload = {
-    audioStickerMessage: {
-      message: {
-        stickerMessage: prepared.stickerMessage,
-        audioMessage: audioMsg
-      }
-    },
-    messageContextInfo: { messageSecret: randomBytes(32) }
-  }
-  await client.relayMessage(chat, payload, {})
+  prepared.stickerMessage.audioMessage = audioMsg
+  const msg = generateWAMessageFromContent(chat, {
+    stickerMessage: prepared.stickerMessage
+  }, { userJid: client.user.id })
+  await client.relayMessage(chat, msg.message, { messageId: msg.key.id })
 }
 
 let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
@@ -182,7 +141,6 @@ let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
 
   await react('⏳')
   try {
-    ensurePatched()
     const [cp, ca] = rawText.includes('|') ? rawText.split('|').map(s=>s.trim()) : [rawText, '']
     const packname = (/^\d+$/.test(rawText) || !cp) ? 'TamaBotWa' : cp
     const author = ca || 'Rahmad Pratama'
@@ -199,14 +157,12 @@ let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
     else stickerBuf = await addExif(visualData, packname, author)
     const isAnimated = isVideo || isAnim(stickerBuf)
 
-    // VIDEO = LANGSUNG JADI, GAK PAKE SESI - KAYAK BOT ORANG ITU
     if (isVideo) {
       const audioMsg = await buildAudio(client, visualData, 'mp4', visualInfo.seconds)
       await sendAudioSticker(client, m.chat, stickerBuf, true, audioMsg)
       clearUserSession(key); await react('✅'); return
     }
 
-    // FOTO = BARU PAKE SESI (karena foto gak ada suara)
     const timer = setTimeout(() => { if (sessions.has(key)) { sessions.delete(key); client.sendMessage(m.chat, { text: '⏰ Sesi habis.' }, { quoted: m }).catch(()=>{}) } }, 60*1000)
     sessions.set(key, { stickerBuffer: stickerBuf, isAnimated, expiresAt: Date.now()+60*1000, processing: false, timer })
     return send(`✦ *SESI AKTIF* ✦\nKirim VN / Audio dalam 60 detik biar jadi stiker bersuara.`)
