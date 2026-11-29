@@ -162,7 +162,7 @@ let handler = async (m, { conn, usedPrefix }) => {
 │ • ${usedPrefix}tourl
 ╰─────────────────╯
 
-> _TAMA BOT - Gas pake bestie!_`
+> _TamaBotWa - By Rahmad Pratama😛_`
 
     // MUSIK - CUMA PAKE media/sound.mp3 AJA!
     await conn.sendMessage(m.chat, { audio: fs.readFileSync('./media/sound.mp3'), mimetype: 'audio/mpeg', ptt: false }, { quoted: m })
