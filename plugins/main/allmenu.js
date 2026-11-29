@@ -119,6 +119,7 @@ let handler = async (m, { conn, usedPrefix }) => {
 ╰─────────────────╯
 
 ╭───〔 ✨ 𝗠𝗖𝗧𝗔𝗠𝗔 〕───╮
+│ • ${usedPrefix}dracin
 │ • ${usedPrefix}absen
 │ • ${usedPrefix}afk
 │ • ${usedPrefix}jodoh
