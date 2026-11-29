@@ -821,6 +821,18 @@ export default async function handler(conn, event, data) {
                 }
             } catch (e) { console.log('AFK error:', e.message) }
             // ===== AKHIR AFK =====
+            // ===== [ EDIT AUDIOSTICKER ONLY - JANGAN UBAH YANG LAIN ] =====
+            // Ini doang yang gua tambah, bung. Biar handler.before-nya audiosticker jalan.
+            // Tanpa ini, sesi foto -> audio di code orang itu gak pernah ke-trigger.
+            try {
+                const _beforeReply = async (t) => { await conn.sendMessage(m.chat, { text: t }, { quoted: m }) }
+                for (const _ph of new Set(plugins.values())) {
+                    if (typeof _ph.before !== 'function') continue
+                    const _handled = await _ph.before(m, { sock: conn, conn, text: m.text, reply: _beforeReply, usedPrefix: (config.prefix || ['.'])[0], command: '' })
+                    if (_handled) return
+                }
+            } catch (e) { console.log('before audiosticker error:', e.message) }
+            // ===== [ END EDIT AUDIOSTICKER ] =====
             if (!body) return
             if (config.botMode === 'self' && !m.isOwner && !m.fromMe) return
             if (!m.isOwner && isBlacklisted(m.sender)) return
