@@ -16,21 +16,87 @@ const MAX_VISUAL = 10
 if (!globalThis.__audioStickerSessions) globalThis.__audioStickerSessions = new Map()
 const sessions = globalThis.__audioStickerSessions
 
-function ensurePatched() {
-  try {
-    if (proto.StickerMessage && !proto.StickerMessage.fields?.audioMessage) {
-      proto.StickerMessage.fields.audioMessage = { type: 'AudioMessage', id: 15, rule: 'optional' }
+// ===== PATCH DUA LAPIS ALA OURIN - JANGAN DIHAPUS =====
+// Lapis 1: StickerMessage.audioMessage -> tag 210
+// Lapis 2: Message.audioStickerMessage -> tag 1074
+function patchProtoInstance(p) {
+  const M = p?.Message
+  if (!M || M.__audioStickerPatchedV3) return
+
+  if (M.StickerMessage) {
+    const prevStickerEncode = M.StickerMessage.encode
+    M.StickerMessage.encode = function (message, writer) {
+      const audio = message?.audioMessage
+      if (audio && Object.prototype.hasOwnProperty.call(message, 'audioMessage')) {
+        delete message.audioMessage
+      }
+      const w = prevStickerEncode.call(this, message, writer)
+      if (audio && M.AudioMessage) {
+        message.audioMessage = audio
+        M.AudioMessage.encode(audio, w.uint32(210).fork()).ldelim()
+      }
+      return w
     }
-    if (proto.Message && !proto.Message.fields?.audioStickerMessage) {
-      proto.Message.fields.audioStickerMessage = { type: 'AudioStickerMessage', id: 200, rule: 'optional' }
+
+    if (typeof M.StickerMessage.fromObject === 'function') {
+      const prevStickerFromObj = M.StickerMessage.fromObject
+      M.StickerMessage.fromObject = function (object) {
+        const msg = prevStickerFromObj.call(this, object)
+        if (object?.audioMessage) {
+          msg.audioMessage = M.AudioMessage?.fromObject
+            ? M.AudioMessage.fromObject(object.audioMessage)
+            : object.audioMessage
+        }
+        return msg
+      }
     }
-    if (!proto.AudioStickerMessage) {
-      proto.AudioStickerMessage = { fields: { message: { type: 'Message', id: 1, rule: 'optional' } } }
-    if (proto.AudioStickerMessage && !proto.AudioStickerMessage.fields?.message) {
-      proto.AudioStickerMessage.fields.message = { type: 'Message', id: 1, rule: 'optional' }
+  }
+
+  const prevMsgEncode = M.encode
+  M.encode = function (message, writer) {
+    const asm = message?.audioStickerMessage
+    if (asm) {
+      if (Object.prototype.hasOwnProperty.call(message, 'stickerMessage')) {
+        delete message.stickerMessage
+      }
+      if (Object.prototype.hasOwnProperty.call(message, 'audioStickerMessage')) {
+        delete message.audioStickerMessage
+      }
     }
-  } catch (e) { console.log('[audiosticker patch]', e.message) }
+    const w = prevMsgEncode.call(this, message, writer)
+    if (asm && M.FutureProofMessage) {
+      message.audioStickerMessage = asm
+      M.FutureProofMessage.encode(asm, w.uint32(1074).fork()).ldelim()
+    }
+    return w
+  }
+
+  if (typeof M.fromObject === 'function') {
+    const prevMsgFromObj = M.fromObject
+    M.fromObject = function (object) {
+      const msg = prevMsgFromObj.call(this, object)
+      if (object?.audioStickerMessage) {
+        const inner = object.audioStickerMessage.message || object.audioStickerMessage
+        if (inner?.stickerMessage && object.audioStickerMessage.message?.stickerMessage?.audioMessage) {
+          inner.stickerMessage.audioMessage = object.audioStickerMessage.message.stickerMessage.audioMessage
+        }
+        msg.audioStickerMessage = { message: inner }
+        delete msg.stickerMessage
+        if (inner) {
+          Object.setPrototypeOf(msg, inner)
+        }
+      }
+      return msg
+    }
+  }
+
+  M.__audioStickerPatchedV3 = true
 }
+
+function ensurePatched() {
+  if (proto) patchProtoInstance(proto)
+}
+
 function getSessionKey(m) { return `${m.chat}:${m.sender}` }
 function clearUserSession(key) { const e = sessions.get(key); if (e?.timer) clearTimeout(e.timer); sessions.delete(key) }
 
@@ -112,10 +178,14 @@ async function sendAudioSticker(client, chat, stickerBuf, isAnimated, audioMsg) 
   const prepared = await prepareWAMessageMedia({ sticker: stickerBuf, isAnimated }, { upload: client.waUploadToServer })
   prepared.stickerMessage.isAnimated = Boolean(isAnimated)
   prepared.stickerMessage.audioMessage = audioMsg
-  const msg = generateWAMessageFromContent(chat, {
-    audioStickerMessage: { message: { stickerMessage: prepared.stickerMessage } }
-  }, { userJid: client.user.id })
-  await client.relayMessage(chat, msg.message, { messageId: msg.key.id })
+
+  // Cara kirim punya Ourin: pake __proto__ + audioStickerMessage
+  const payload = {
+    __proto__: prepared,
+    audioStickerMessage: { message: prepared },
+    messageContextInfo: { messageSecret: randomBytes(32) }
+  }
+  await client.relayMessage(chat, payload, {})
 }
 
 let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
