@@ -103,6 +103,7 @@ let handler = async (m, { conn, usedPrefix }) => {
 ╰─────────────────╯
 
 ╭───〔 🎨 𝗠𝗔𝗞𝗘𝗥 〕───╮
+│ • ${usedPrefix}audiosticker
 │ • ${usedPrefix}brat <teks>
 │ • ${usedPrefix}bratvid <teks>
 │ • ${usedPrefix}bratvid2 <teks>
