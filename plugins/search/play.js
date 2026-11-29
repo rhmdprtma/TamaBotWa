@@ -8,49 +8,72 @@ let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
 
     await m.react('⌛').catch(() => {})
 
+    // Coba API 1, kalo gagal loncat ke API 2
+    let res = null
+    let lastError = null
+
+    const apis = [
+        async () => {
+            const { data } = await axios.get('https://api.ikyyxd.my.id/search/ytplayv2', { params: { q: text }, timeout: 60000 })
+            if (!data?.status || !data?.result?.audio?.url) throw new Error('ikyyxd kosong')
+            return data.result
+        },
+        async () => {
+            const { data } = await axios.get('https://api.vreden.my.id/api/ytplay', { params: { query: text }, timeout: 60000 })
+            let r = data?.result || data?.data
+            if (!r?.download?.url && !r?.audio?.url) throw new Error('vreden kosong')
+            return {
+                title: r.title,
+                duration: r.duration,
+                source: r.url || r.source,
+                thumbnail: r.thumbnail || r.thumb,
+                audio: { url: r.download?.url || r.audio?.url, type: 'mp3' }
+            }
+        }
+    ]
+
+    for (let fn of apis) {
+        try {
+            res = await fn()
+            break
+        } catch (e) {
+            lastError = e
+            console.error('[play] API gagal, coba cadangan:', e.message)
+            continue
+        }
+    }
+
+    if (!res?.audio?.url) {
+        await m.react('❌').catch(() => {})
+        return RaplyGwe(`*Lagu tidak ditemukan!* ☹️\nAPI lagi down semua, coba lagi 1 menit lagi.`)
+    }
+
     try {
-        const { data } = await axios.get('https://api.ikyyxd.my.id/search/ytplayv2', {
-            params: { q: text },
-            timeout: 60000,
-            maxContentLength: 5 * 1024 * 1024 // Max 5MB buat data JSON, biar gak jebol
-        })
-
-        const res = data?.result
-        if (!data?.status || !res?.audio?.url) {
-            await m.react('❌').catch(() => {})
-            return RaplyGwe('*Lagu tidak ditemukan!* ☹️')
-        }
-
-        // Validasi URL, cuma boleh http/https
-        if (!/^https?:\/\//.test(res.audio.url) || !/^https?:\/\//.test(res.thumbnail)) {
-            throw new Error('URL tidak valid!')
-        }
-
         const sec = Number(res.duration) || 0
         const durasi = sec > 0 ? `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}` : res.duration || '0:00'
 
-        await conn.sendMessage(m.chat, {
-            image: { url: res.thumbnail },
-            caption: `「 *YOUTUBE PLAY* 」
-└╼ Title : ${res.title}
-└╼ Duration : ${durasi}
-└╼ URL Video : ${res.source}
-└╼ Powered By : TAMA-ID`,
-            contextInfo: {
-                isForwarded: true,
-                forwardedNewsletterMessageInfo: {
-                    newsletterJid: config.saluranId,
-                    newsletterName: config.saluranName,
-                    serverMessageId: 127
-                }
+        // Thumbnail - kalo gagal, skip aja, jangan bikin play gagal total
+        try {
+            if (res.thumbnail) {
+                await conn.sendMessage(m.chat, {
+                    image: { url: res.thumbnail },
+                    caption: `「 *YOUTUBE PLAY* 」\n└╼ Title : ${res.title}\n└╼ Duration : ${durasi}\n└╼ URL Video : ${res.source}\n└╼ Powered By : TAMA-ID`,
+                    contextInfo: {
+                        isForwarded: true,
+                        forwardedNewsletterMessageInfo: {
+                            newsletterJid: config.saluranId,
+                            newsletterName: config.saluranName,
+                            serverMessageId: 127
+                        }
+                    }
+                }, { quoted: m })
             }
-        }, { quoted: m })
+        } catch {}
 
-        // Download audio, max 20MB
         const file = await axios.get(res.audio.url, {
             responseType: 'arraybuffer',
             timeout: 180000,
-            maxContentLength: 20 * 1024 * 1024,
+            maxContentLength: 30 * 1024 * 1024, // Gua naikin jadi 30MB, tadi 20MB kekecilan
             headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Mobile Safari/537.36' }
         })
 
@@ -61,7 +84,6 @@ let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
             audio = await toAudio(audio, res.audio.type || 'mp3')
         } catch {}
 
-        // Bersihin nama file, biar gak bisa dihack lewat judul lagu
         const cleanName = String(res.title || 'audio').replace(/[\\/:*?"<>|]/g, '').slice(0, 80)
 
         await conn.sendMessage(m.chat, {
@@ -74,8 +96,8 @@ let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
         await m.react('✅').catch(() => {})
     } catch (e) {
         await m.react('❌').catch(() => {})
-        console.error('[play TAMA-ID]', e.message)
-        await RaplyGwe(`Terjadi kesalahan, coba lagi anjing!`)
+        console.error('[play TAMA-ID]', e.message, lastError?.message)
+        await RaplyGwe(`Terjadi kesalahan, coba lagi anjing!\nError: ${e.message}`)
     }
 }
 
