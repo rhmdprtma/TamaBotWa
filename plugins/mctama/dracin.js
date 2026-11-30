@@ -1,5 +1,4 @@
 import axios from 'axios'
-import { toAudio } from '../../lib/converter.js'
 
 let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
     let isDracin = command === 'dracin'
@@ -31,24 +30,19 @@ let handler = async (m, { conn, text, usedPrefix, command, RaplyGwe }) => {
         })
 
         let audio = Buffer.from(res.data)
+        console.log('[DRACIN] ukuran audio:', audio.length, 'byte | head:', audio.slice(0, 10).toString())
+
         let head = audio.slice(0, 20).toString()
         if (head.includes('<html') || head.includes('{"status') || audio.length < 5000) {
-            throw new Error('API ngasih error, bukan audio. Apikey lu mungkin abis / limit.')
+            throw new Error('API ngasih error, bukan audio. Cek apikey / limit.')
         }
 
-        // Convert ke opus biar ringan, tapi TETEP dikirim sebagai audio biasa, bukan VN
-        try {
-            audio = await toAudio(audio, 'mp3')
-        } catch (e) {
-            console.log('Convert gagal, kirim mentah:', e.message)
-        }
-
-        // INI FIX NYA BUNG: ptt: false + fileName .ogg
+        // KIRIM SEBAGAI MP3 BIASA, JANGAN PTT, JANGAN CONVERT
         await conn.sendMessage(m.chat, {
             audio: audio,
-            mimetype: 'audio/ogg; codecs=opus',
-            ptt: false, // <-- jangan true, kalo true jadi VN gak bisa di download
-            fileName: 'dracin.ogg'
+            mimetype: 'audio/mpeg',
+            ptt: false,
+            fileName: 'dracin.mp3'
         }, { quoted: m })
 
         await m.react('✅').catch(() => {})
