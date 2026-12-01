@@ -163,12 +163,43 @@ async function connectToWhatsApp() {
     const sock = makeWASocket({
         ...(version ? { version } : {}),
         printQRInTerminal: !usePairingCode,
-        browser: ['Ubuntu', 'Chrome', '20.0.04'],
+        browser: ['Ubuntu', 'Chrome', '124.0.0.0'],
         logger: pino({ level: 'silent' }),
+        connectTimeoutMs: 60000,
+        keepAliveIntervalMs: 30000,
+        defaultQueryTimeoutMs: undefined,
+        markOnlineOnConnect: false,
+        syncFullHistory: false,
         auth: {
             creds: state.creds,
             keys: makeCacheableSignalKeyStore(state.keys, pino({ level: 'silent' }))
         }
+    })
+
+    // Tunggu socket mulai tersambung sebelum meminta pairing code.
+    const waitForSocketConnecting = () => new Promise((resolve, reject) => {
+        let settled = false
+        const cleanup = () => {
+            clearTimeout(timer)
+            sock.ev.off('connection.update', onUpdate)
+        }
+        const finish = (fn, value) => {
+            if (settled) return
+            settled = true
+            cleanup()
+            fn(value)
+        }
+        const onUpdate = ({ connection, lastDisconnect }) => {
+            if (connection === 'connecting' || connection === 'open') {
+                finish(resolve)
+            } else if (connection === 'close') {
+                finish(reject, lastDisconnect?.error || new Error('Koneksi WhatsApp tertutup sebelum pairing.'))
+            }
+        }
+        const timer = setTimeout(() => {
+            finish(reject, new Error('Timeout menunggu koneksi WhatsApp. Periksa jaringan VPS lalu coba lagi.'))
+        }, 30000)
+        sock.ev.on('connection.update', onUpdate)
     })
 
     sock.decodeJid = (jid) => {
@@ -187,13 +218,28 @@ async function connectToWhatsApp() {
     if (!sock.authState.creds.registered && !sock.authState.creds.me && usePairingCode) {
         say(`\n  ${makeTag('INPUT', true, palette.accent)} ${cWhite('Masukkan nomor WhatsApp:')}`)
         const phoneNumber = await question(`  ${palette.accent('└╼ Nomor : ')}`)
-        
-        await new Promise(r => setTimeout(r, 3000))
-        const code = await sock.requestPairingCode(phoneNumber.trim().replace(/[^0-9]/g, ''), 'TAMAYANA')
+        const normalizedNumber = phoneNumber.trim().replace(/[^0-9]/g, '')
 
-        say(`\n\n${makeTag('PAIR', true, palette.ok)} ${cWhite('Pairing Code')} ${palette.muted('›')} ${palette.warn.bold(code)}`)
-        say(`${palette.muted('Buka WhatsApp > Perangkat Tertaut > Tautkan dengan nomor telepon.')}\n`)
-        rl.close()
+        if (normalizedNumber.length < 8 || normalizedNumber.length > 15) {
+            throw new Error('Nomor WhatsApp tidak valid. Gunakan kode negara tanpa tanda +, contoh: 628123456789.')
+        }
+
+        try {
+            say(`${palette.muted('Menunggu koneksi WhatsApp siap...')}`)
+            await waitForSocketConnecting()
+            await new Promise(r => setTimeout(r, 5000))
+
+            // POKOKNYA HARUS TAMAYANA - JANGAN DIGANTI KE KODE ACAK!
+            const code = await sock.requestPairingCode(normalizedNumber, 'TAMAYANA')
+
+            say(`\n\n${makeTag('PAIR', true, palette.ok)} ${cWhite('Pairing Code')} ${palette.muted('›')} ${palette.warn.bold(code)}`)
+            say(`${palette.muted('Buka WhatsApp > Perangkat Tertaut > Tautkan dengan nomor telepon.')}\n`)
+            rl.close()
+        } catch (error) {
+            log.error(`Gagal meminta pairing code TAMAYANA: ${error.message}`)
+            say(`${makeTag('ERROR', true, palette.err)} ${cWhite('Pairing TAMAYANA gagal. Jangan ganti ke kode acak, coba lagi nanti.')}`)
+            throw error
+        }
     }
 
     sock.ev.on('messages.upsert', async ({ messages, type }) => {
