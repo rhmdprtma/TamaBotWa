@@ -10,9 +10,9 @@ import makeWASocket, {
     DisconnectReason,
     jidDecode,
     makeCacheableSignalKeyStore,
-    fetchLatestBaileysVersion,
+    fetchLatestWaWebVersion,
     downloadContentFromMessage
-} from '@whiskeysockets/baileys'
+} from '@pontalabs/baileys'
 
 import { smsg } from './lib/myfunc.js'
 import config from './config.js'
@@ -153,17 +153,20 @@ async function connectToWhatsApp() {
     await showBanner()
     const { state, saveCreds } = await useMultiFileAuthState('./session')
     
+    // FIX 405: Ambil versi langsung dari WhatsApp Web, bukan dari repo Baileys yang basi
     let version
     try {
-        ({ version } = await fetchLatestBaileysVersion())
-    } catch {
-        log.warn('Gagal mengambil versi WhatsApp, memakai versi bawaan library.')
+        const res = await fetchLatestWaWebVersion()
+        version = res.version
+        console.log(`[VERSION] WhatsApp Web: ${version.join('.')} | isLatest: ${res.isLatest}`)
+    } catch (e) {
+        log.warn('Gagal mengambil versi WhatsApp Web, memakai versi bawaan library.')
     }
     
     const sock = makeWASocket({
         ...(version ? { version } : {}),
         printQRInTerminal: !usePairingCode,
-        browser: ['Ubuntu', 'Chrome', '124.0.0.0'],
+        browser: ['Mac OS', 'Chrome', '134.0.0.0'],
         logger: pino({ level: 'silent' }),
         connectTimeoutMs: 60000,
         keepAliveIntervalMs: 30000,
@@ -229,10 +232,11 @@ async function connectToWhatsApp() {
             await waitForSocketConnecting()
             await new Promise(r => setTimeout(r, 5000))
 
-            // POKOKNYA HARUS TAMAYANA - JANGAN DIGANTI KE KODE ACAK!
+            // POKOKNYA HARUS TAMAYANA - DI PONTALABS INI MASIH BISA CUSTOM CODE!
             const code = await sock.requestPairingCode(normalizedNumber, 'TAMAYANA')
 
             say(`\n\n${makeTag('PAIR', true, palette.ok)} ${cWhite('Pairing Code')} ${palette.muted('›')} ${palette.warn.bold(code)}`)
+            say(`${palette.muted('Kode lu harus TAMAYANA!')}`)
             say(`${palette.muted('Buka WhatsApp > Perangkat Tertaut > Tautkan dengan nomor telepon.')}\n`)
             rl.close()
         } catch (error) {
@@ -314,6 +318,12 @@ async function connectToWhatsApp() {
                 log.warn('Sesi logout terdeteksi, menghapus session & pairing ulang...')
                 fs.rmSync('./session', { recursive: true, force: true })
                 return connectToWhatsApp()
+            }
+
+            // JANGAN SPAM RECONNECT KALO 405, BIAR GAK KE-BLOCK IP NYA
+            if (statusCode === 405 || statusCode === 428) {
+                log.error(`Kena 405 / 428 lagi! Berhenti reconnect, tunggu 10 menit baru start lagi biar IP gak ke-block.`)
+                process.exit(1)
             }
 
             log.warn(`Koneksi terputus (code: ${statusCode || 'unknown'}), menyambung ulang...`)
