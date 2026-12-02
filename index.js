@@ -88,7 +88,7 @@ const detectVps = async () => {
     try {
         let provider = 'Local', status = 'Unknown'
         try {
-            const virt = execSync('systemd-detect-virt', { encoding: 'utf8', timeout: 1500 }).trim()
+            const virt = execSync('systemd-detect-virt', { encoding: 'utf8', timeout: 1500, stdio: ['ignore', 'pipe', 'ignore'] }).trim()
             if (virt && virt !== 'none') {
                 provider = virt.charAt(0).toUpperCase() + virt.slice(1)
                 status = 'Legal'
@@ -179,31 +179,45 @@ async function connectToWhatsApp() {
         }
     })
 
-    // Tunggu socket mulai tersambung sebelum meminta pairing code.
-    const waitForSocketConnecting = () => new Promise((resolve, reject) => {
-        let settled = false
-        const cleanup = () => {
-            clearTimeout(timer)
-            sock.ev.off('connection.update', onUpdate)
+    // Pantau status socket sejak awal. Event 'connecting' bisa muncul
+    // sebelum user selesai mengetik nomor, jadi status harus disimpan.
+    let currentConnection = null
+    let connectionFailure = null
+    const connectionWaiters = new Set()
+
+    sock.ev.on('connection.update', (update = {}) => {
+        if (update.connection) currentConnection = update.connection
+
+        if (update.connection === 'close') {
+            connectionFailure = update.lastDisconnect?.error || new Error('Koneksi WhatsApp tertutup sebelum pairing.')
+            for (const waiter of connectionWaiters) waiter.reject(connectionFailure)
+            connectionWaiters.clear()
+            return
         }
-        const finish = (fn, value) => {
-            if (settled) return
-            settled = true
-            cleanup()
-            fn(value)
+
+        if (update.connection === 'connecting' || update.connection === 'open') {
+            for (const waiter of connectionWaiters) waiter.resolve()
+            connectionWaiters.clear()
         }
-        const onUpdate = ({ connection, lastDisconnect }) => {
-            if (connection === 'connecting' || connection === 'open') {
-                finish(resolve)
-            } else if (connection === 'close') {
-                finish(reject, lastDisconnect?.error || new Error('Koneksi WhatsApp tertutup sebelum pairing.'))
-            }
-        }
-        const timer = setTimeout(() => {
-            finish(reject, new Error('Timeout menunggu koneksi WhatsApp. Periksa jaringan VPS lalu coba lagi.'))
-        }, 30000)
-        sock.ev.on('connection.update', onUpdate)
     })
+
+    // Langsung lanjut jika event connecting sudah terjadi saat nomor diketik.
+    const waitForSocketConnecting = () => {
+        if (currentConnection === 'connecting' || currentConnection === 'open') return Promise.resolve()
+        if (connectionFailure) return Promise.reject(connectionFailure)
+
+        return new Promise((resolve, reject) => {
+            const waiter = {
+                resolve: () => { clearTimeout(timer); connectionWaiters.delete(waiter); resolve() },
+                reject: (error) => { clearTimeout(timer); connectionWaiters.delete(waiter); reject(error) }
+            }
+            const timer = setTimeout(() => {
+                connectionWaiters.delete(waiter)
+                reject(new Error('Timeout menunggu koneksi WhatsApp. Periksa jaringan VPS lalu coba lagi.'))
+            }, 45000)
+            connectionWaiters.add(waiter)
+        })
+    }
 
     sock.decodeJid = (jid) => {
         if (!jid) return jid
