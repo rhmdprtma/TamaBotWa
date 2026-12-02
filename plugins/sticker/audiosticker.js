@@ -12,7 +12,7 @@ import {
     proto,
     downloadMediaMessage,
     downloadContentFromMessage
-} from 'baileys'
+} from '@pontalabs/baileys'
 import { randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
@@ -105,7 +105,7 @@ function patchProtoInstance(p) {
 
 async function ensurePatched() {
     patchProtoInstance(proto)
-    for (const pkg of ['@rexxhayanasi/elaina-baileys', 'baileys', '@whiskeysockets/baileys']) {
+    for (const pkg of ['@pontalabs/baileys', '@whiskeysockets/baileys', '@rexxhayanasi/elaina-baileys', 'baileys']) {
         try {
             const mod = await import(pkg)
             if (mod?.proto) patchProtoInstance(mod.proto)
