@@ -1,7 +1,7 @@
 {
   "name": "TamaBotWa",
   "version": "1.0.0",
-  "description": "Bot WhatsApp Plugins - ESM",
+  "description": "Bot WhatsApp Plugins - ESM - TamaBotWa by Tama-ID",
   "main": "index.js",
   "type": "module",
   "scripts": {
@@ -11,9 +11,11 @@
     "Whatsapp-MD",
     "Baileys",
     "esm",
-    "whatsapp-bot"
+    "whatsapp-bot",
+    "TamaBotWa",
+    "Tama-ID"
   ],
-  "author": "Tamayana",
+  "author": "Tama-ID",
   "license": "MIT",
   "dependencies": {
     "@colors/colors": "^1.5.0",
@@ -39,6 +41,7 @@
     "node-webpmux": "^3.2.1",
     "pino": "^8.17.2",
     "sharp": "^0.34.1",
-    "tar": "^6.2.1"
+    "tar": "^6.2.1",
+    "@whiskeysockets/baileys": "7.0.0-rc14"
   }
 }
