@@ -11,7 +11,8 @@ import {
     prepareWAMessageMedia,
     proto,
     downloadMediaMessage,
-    downloadContentFromMessage
+    downloadContentFromMessage,
+    generateWAMessageId
 } from '@pontalabs/baileys'
 import { randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
@@ -142,7 +143,6 @@ function unwrapMessageContainer(raw) {
 
 function detectMediaInfo(node) {
     if (!node) return { kind: null, mime: '', seconds: 0, mediaObj: null, dlType: null }
-
     const container = unwrapMessageContainer(node.message || node.fakeObj?.message || {})
     const mtype =
         node.mtype ||
@@ -151,12 +151,10 @@ function detectMediaInfo(node) {
             /imageMessage|videoMessage|stickerMessage|audioMessage|documentMessage/i.test(k)
         ) ||
         ''
-
     const directMsg =
         node.msg && typeof node.msg === 'object' && (node.msg.mediaKey || node.msg.url || node.msg.directPath || node.msg.mimetype)
             ? node.msg
             : null
-
     const mediaObj =
         directMsg ||
         container[mtype] ||
@@ -166,10 +164,8 @@ function detectMediaInfo(node) {
         container.audioMessage ||
         container.documentMessage ||
         (node.mediaKey || node.url || node.directPath ? node : null)
-
     const mime = String(node.mimetype || mediaObj?.mimetype || '').toLowerCase()
     const seconds = Number(mediaObj?.seconds || node.seconds || node.msg?.seconds || 0)
-
     if (/video/i.test(mime) || /videoMessage/i.test(mtype)) {
         const dlType = /documentMessage/i.test(mtype) ? 'document' : 'video'
         return { kind: 'video', mime: mime || 'video/mp4', seconds, mediaObj, dlType }
@@ -191,7 +187,6 @@ function detectMediaInfo(node) {
 
 async function downloadBuffer(node, info, client) {
     if (!node) return null
-
     if (info?.mediaObj && info?.dlType && (info.mediaObj.mediaKey || info.mediaObj.directPath || info.mediaObj.url)) {
         try {
             const stream = await downloadContentFromMessage(info.mediaObj, info.dlType)
@@ -203,7 +198,6 @@ async function downloadBuffer(node, info, client) {
             if (buf.length) return buf
         } catch {}
     }
-
     if (node.fakeObj?.message || node.message) {
         try {
             const msgObj = node.fakeObj?.message ? node.fakeObj : node
@@ -219,7 +213,6 @@ async function downloadBuffer(node, info, client) {
             if (buf?.length) return buf
         } catch {}
     }
-
     if (info?.mediaObj && info?.dlType) {
         try {
             const synthetic = {
@@ -238,14 +231,12 @@ async function downloadBuffer(node, info, client) {
             if (buf?.length) return buf
         } catch {}
     }
-
     if (typeof node.download === 'function') {
         try {
             const buf = await node.download()
             if (buf?.length) return buf
         } catch {}
     }
-
     return null
 }
 
@@ -276,26 +267,21 @@ function injectExifRiffFallback(webpBuffer, exifData) {
     ) {
         return webpBuffer
     }
-
     const chunks = []
     let offset = 12
     let hasVp8x = false
     let isAnim = false
-
     while (offset + 8 <= webpBuffer.length) {
         const id = webpBuffer.toString('ascii', offset, offset + 4)
         const size = webpBuffer.readUInt32LE(offset + 4)
         const padded = size + (size % 2)
         const end = Math.min(webpBuffer.length, offset + 8 + padded)
         const rawChunk = Buffer.from(webpBuffer.subarray(offset, end))
-
         if (id === 'VP8X') hasVp8x = true
         if (id === 'ANIM' || id === 'ANMF') isAnim = true
         if (id !== 'EXIF') chunks.push({ id, rawChunk })
-
         offset = end
     }
-
     if (!hasVp8x) {
         const vp8x = Buffer.alloc(18)
         vp8x.write('VP8X', 0, 4, 'ascii')
@@ -311,19 +297,16 @@ function injectExifRiffFallback(webpBuffer, exifData) {
             if (isAnim) vp8xEntry.rawChunk[8] |= 0x02
         }
     }
-
     const padByte = exifData.length % 2 === 1 ? Buffer.from([0x00]) : Buffer.alloc(0)
     const exifHeader = Buffer.alloc(8)
     exifHeader.write('EXIF', 0, 4, 'ascii')
     exifHeader.writeUInt32LE(exifData.length, 4)
     chunks.push({ id: 'EXIF', rawChunk: Buffer.concat([exifHeader, exifData, padByte]) })
-
     const body = Buffer.concat(chunks.map(c => c.rawChunk))
     const header = Buffer.alloc(12)
     header.write('RIFF', 0, 4, 'ascii')
     header.writeUInt32LE(body.length + 4, 4)
     header.write('WEBP', 8, 4, 'ascii')
-
     return Buffer.concat([header, body])
 }
 
@@ -352,7 +335,6 @@ async function videoBufferToAnimatedWebp(buffer) {
     const tmpId = randomBytes(6).toString('hex')
     const inPath = path.join(os.tmpdir(), `as_vid_${tmpId}.mp4`)
     const outPath = path.join(os.tmpdir(), `as_out_${tmpId}.webp`)
-
     const encodeAttempt = async (fps, qv) => {
         await execFileAsync('ffmpeg', [
             '-y',
@@ -371,7 +353,6 @@ async function videoBufferToAnimatedWebp(buffer) {
         ])
         return await fs.readFile(outPath)
     }
-
     try {
         await fs.writeFile(inPath, buffer)
         const profiles = [
@@ -492,49 +473,42 @@ async function convertToOggOpus(buffer, ext = 'mp3') {
 
 async function buildAudioMessageFromBuffer(client, buffer, ext, fallbackSeconds = 0) {
     const { oggBuffer, realSeconds } = await convertToOggOpus(buffer, ext)
-
     const { audioMessage } = await prepareWAMessageMedia(
         { audio: oggBuffer, mimetype: 'audio/ogg; codecs=opus', ptt: true },
         { upload: client.waUploadToServer }
     )
-
     const chosenSec = realSeconds > 0 ? realSeconds : fallbackSeconds > 0 ? fallbackSeconds : 5
     const finalSeconds = Math.max(1, Math.min(MAX_DURATION, Math.round(chosenSec)))
-
     audioMessage.seconds = finalSeconds
     audioMessage.ptt = true
     audioMessage.mimetype = 'audio/ogg; codecs=opus'
     if (!audioMessage.waveform || !audioMessage.waveform.length) {
         audioMessage.waveform = generateWaveform(oggBuffer)
     }
-
     return audioMessage
 }
 
 async function sendCombinedAudioSticker(client, chat, stickerBuffer, isAnimated, audioMsg) {
     await ensurePatched()
-
     const prepared = await prepareWAMessageMedia(
         { sticker: stickerBuffer, isAnimated },
         { upload: client.waUploadToServer }
     )
-
     prepared.stickerMessage.isAnimated = Boolean(isAnimated)
     prepared.stickerMessage.audioMessage = audioMsg
 
+    // FIX: Kirim sebagai Message utuh, jangan pakai __proto__ trick.
+    // Struktur yang dibaca Baileys & WhatsApp: { audioStickerMessage: { message: { stickerMessage } } }
     const payload = {
-        __proto__: prepared,
         audioStickerMessage: { message: prepared },
         messageContextInfo: { messageSecret: randomBytes(32) }
     }
-
-    await client.relayMessage(chat, payload, {})
+    await client.relayMessage(chat, payload, { messageId: generateWAMessageId() })
 }
 
 function startStickerSession({ m, client, send, stickerBuffer, isAnimated, packname, author, usedPrefix, command }) {
     const key = getSessionKey(m)
     clearUserSession(key)
-
     const timer = setTimeout(() => {
         if (sessions.has(key)) {
             sessions.delete(key)
@@ -545,7 +519,6 @@ function startStickerSession({ m, client, send, stickerBuffer, isAnimated, packn
             }
         }
     }, SESSION_SECONDS * 1000)
-
     sessions.set(key, {
         stickerBuffer,
         isAnimated,
@@ -555,7 +528,6 @@ function startStickerSession({ m, client, send, stickerBuffer, isAnimated, packn
         processing: false,
         timer
     })
-
     return send(
         `✦ *SESI AUDIO STICKER AKTIF* ✦\n` +
         `> _Media stiker berhasil disimpan ke dalam sesi sementara._\n\n` +
@@ -578,11 +550,9 @@ async function consumeSessionWithAudio(m, client, send, react, session, audioNod
     const key = getSessionKey(m)
     session.processing = true
     await react('⏳')
-
     try {
         const audioBuf = await downloadBuffer(audioNode, audioInfo, client)
         if (!audioBuf || !audioBuf.length) throw new Error('Gagal mengunduh file audio/video.')
-
         const ext =
             audioInfo.kind === 'video'
                 ? 'mp4'
@@ -591,9 +561,7 @@ async function consumeSessionWithAudio(m, client, send, react, session, audioNod
                     : /mp4|m4a|aac/i.test(audioInfo.mime)
                         ? 'm4a'
                         : 'mp3'
-
         const audioMsg = await buildAudioMessageFromBuffer(client, audioBuf, ext, audioInfo.seconds)
-
         await sendCombinedAudioSticker(
             client,
             m.chat,
@@ -601,7 +569,6 @@ async function consumeSessionWithAudio(m, client, send, react, session, audioNod
             session.isAnimated,
             audioMsg
         )
-
         clearUserSession(key)
         await react('✅')
     } catch (err) {
@@ -621,33 +588,27 @@ const handler = async (m, extra = {}) => {
             await client.sendMessage(m.chat, { react: { text: emoji, key: m.key } }).catch(() => {})
         }
     }
-
     const key = getSessionKey(m)
     const activeSession = sessions.get(key)
     const rawText = String(text || '').trim()
-
     if (/^(batal|cancel|stop)$/i.test(rawText)) {
         if (!activeSession) return send('⚠️ Tidak ada sesi Audio Sticker yang sedang aktif.')
         clearUserSession(key)
         await react('✅')
         return send('✅ Sesi Audio Sticker berhasil dibatalkan.')
     }
-
     const ownInfo = detectMediaInfo(m)
     const quoted = m.quoted
     const quotedInfo = detectMediaInfo(quoted)
-
     const hasOwnVisual = ownInfo.kind === 'video' || ownInfo.kind === 'image' || ownInfo.kind === 'webp'
     const hasQuotedVisual = quotedInfo.kind === 'video' || quotedInfo.kind === 'image' || quotedInfo.kind === 'webp'
     const hasOwnAudio = ownInfo.kind === 'audio'
     const hasQuotedAudio = quotedInfo.kind === 'audio'
-
     if (activeSession && !activeSession.processing && (hasOwnAudio || hasQuotedAudio) && !hasOwnVisual) {
         const targetAudioNode = hasOwnAudio ? m : quoted
         const targetAudioInfo = hasOwnAudio ? ownInfo : quotedInfo
         return await consumeSessionWithAudio(m, client, send, react, activeSession, targetAudioNode, targetAudioInfo)
     }
-
     if (!hasOwnVisual && !hasQuotedVisual && !hasOwnAudio && !hasQuotedAudio) {
         if (activeSession) {
             const remSec = Math.max(1, Math.ceil((activeSession.expiresAt - Date.now()) / 1000))
@@ -657,7 +618,6 @@ const handler = async (m, extra = {}) => {
                 `Ketik \`${usedPrefix}${command} batal\` untuk membatalkan sesi.`
             )
         }
-
         return send(
             `✦ *AUDIO STICKER GENERATOR* ✦\n` +
             `> _Buat stiker gambar atau GIF bergerak yang mengeluarkan suara saat diketuk._\n\n` +
@@ -673,30 +633,24 @@ const handler = async (m, extra = {}) => {
             `╰───────────────`
         )
     }
-
     if (!hasOwnVisual && !hasQuotedVisual && (hasOwnAudio || hasQuotedAudio)) {
         return send(
             `⚠️ *FOTO / STIKER BELUM DIPILIH*\n\n` +
             `Silakan kirim atau reply *Foto / Stiker* terlebih dahulu dengan perintah \`${usedPrefix}${command}\`, lalu bot akan memberikan waktu *${SESSION_SECONDS} detik* untuk membalas audio ini.`
         )
     }
-
     await react('⏳')
-
     try {
         await ensurePatched()
-
         const [customPack, customAuth] = rawText.includes('|')
             ? rawText.split('|').map(s => s.trim())
             : [rawText, '']
-
         const packname =
             customPack ||
             global.packname ||
             global.stickpack ||
             global.namaBot ||
             'TamaBotWa'
-
         const author =
             customAuth ||
             global.author ||
@@ -704,25 +658,20 @@ const handler = async (m, extra = {}) => {
             global.namaOwner ||
             m.pushName ||
             'Tama-ID'
-
         const visualNode = hasOwnVisual ? m : quoted
         const visualInfo = hasOwnVisual ? ownInfo : quotedInfo
         const isVideo = visualInfo.kind === 'video'
         const videoSeconds = visualInfo.seconds || 0
-
         if (isVideo && videoSeconds > MAX_DURATION) {
             await react('❌')
             return send(`⚠️ Durasi video maksimal *${MAX_DURATION} detik* untuk dijadikan Audio Sticker.`)
         }
-
         const visualData = await downloadBuffer(visualNode, visualInfo, client)
         if (!visualData || !visualData.length) {
             throw new Error('Gagal mengunduh media foto/video.')
         }
-
         const stickerBuffer = await buildStickerWithExif(visualData, visualInfo.kind, packname, author)
         const isAnimated = isVideo || isWebpAnimated(stickerBuffer)
-
         if (hasOwnVisual && hasQuotedAudio) {
             const audioBuf = await downloadBuffer(quoted, quotedInfo, client)
             if (!audioBuf || !audioBuf.length) throw new Error('Gagal mengunduh audio yang di-reply.')
@@ -733,7 +682,6 @@ const handler = async (m, extra = {}) => {
             await react('✅')
             return
         }
-
         if (isVideo) {
             try {
                 const audioMsg = await buildAudioMessageFromBuffer(client, visualData, 'mp4', videoSeconds)
@@ -756,7 +704,6 @@ const handler = async (m, extra = {}) => {
                 })
             }
         }
-
         return await startStickerSession({
             m,
             client,
@@ -780,26 +727,20 @@ handler.before = async (m, extra = {}) => {
     const key = getSessionKey(m)
     const session = sessions.get(key)
     if (!session || session.processing) return false
-
     if (Date.now() > session.expiresAt) {
         clearUserSession(key)
         return false
     }
-
     const bodyText = String(m.text || m.body || '').trim()
     if (/^[./!#]?(audiosticker|stikeraudio|stickeraudio|figurinhasom|saudio)\b/i.test(bodyText)) {
         return false
     }
-
     const ownInfo = detectMediaInfo(m)
     const quoted = m.quoted
     const quotedInfo = detectMediaInfo(quoted)
-
     const isDirectAudio = ownInfo.kind === 'audio'
     const isReplyToAudio = !bodyText && quotedInfo.kind === 'audio'
-
     if (!isDirectAudio && !isReplyToAudio) return false
-
     const { sock, conn, reply } = extra
     const client = sock || conn || m.conn || global.conn || global.sock
     const send = reply || (t => client.sendMessage(m.chat, { text: t }, { quoted: m }))
@@ -808,10 +749,8 @@ handler.before = async (m, extra = {}) => {
             await client.sendMessage(m.chat, { react: { text: emoji, key: m.key } }).catch(() => {})
         }
     }
-
     const targetNode = isDirectAudio ? m : quoted
     const targetInfo = isDirectAudio ? ownInfo : quotedInfo
-
     await consumeSessionWithAudio(m, client, send, react, session, targetNode, targetInfo)
     return true
 }
