@@ -6,7 +6,7 @@ import sharp from 'sharp'
 import chalk from 'chalk'
 import config from './config.js'
 import { fileURLToPath, pathToFileURL } from 'url'
-import { proto, generateWAMessageFromContent, generateWAMessageContent, downloadContentFromMessage } from '@whiskeysockets/baileys'
+import { proto, generateWAMessageFromContent, generateWAMessageContent, downloadContentFromMessage } from '@pontalabs/baileys'
 import { getGroupSettings, isBlacklisted } from './lib/database.js'
 import print from './lib/print.js'
 
