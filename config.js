@@ -35,6 +35,8 @@ const config = {
     privateOnlyPremium: false,
     swgcDelay: 2500,
     kyzzApikey: 'kyzz97028012909957',
+    kyzzMakerApikey: 'kyzz211554828',
+    reactionChannelApiKey: '36LT6K5N',
 
     /// ───────── [ 𝖯𝗍𝖾𝗋𝗈𝖽𝖺𝖼𝗍𝗒𝗅 ] ───────── ///
     panel: {
