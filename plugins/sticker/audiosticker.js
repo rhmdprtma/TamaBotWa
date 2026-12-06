@@ -1,5 +1,4 @@
-
-import { prepareWAMessageMedia, proto, downloadContentFromMessage, generateWAMessageFromContent } from '@whiskeysockets/baileys'
+import { prepareWAMessageMedia, proto, downloadContentFromMessage, generateWAMessageFromContent } from '@pontalabs/baileys'
 import { randomBytes, createHash } from 'crypto'
 import { execFile } from 'child_process'
 import { promisify } from 'util'
@@ -15,8 +14,8 @@ try {
 
 const execFileAsync = promisify(execFile)
 
-const MAX_DURATION = 10
-const MAX_VISUAL = 10
+const MAX_DURATION = 15
+const MAX_VISUAL = 15
 
 if (!globalThis.__audioStickerSessions) {
   globalThis.__audioStickerSessions = new Map()
@@ -302,7 +301,7 @@ async function videoToWebp(buffer) {
         '-i', input,
         '-t', String(MAX_VISUAL),
         '-vf',
-        `fps=${fps},scale=512:512:force_original_aspect_ratio=decrease,format=rgba,pad=512:512:(ow-iw)/2:(oh-ih)/2:color=#00000000,setsar=1`,
+        `fps=${fps},scale=512:512:force_original_aspect_ratio=increase,crop=512:512,format=rgba,setsar=1`,
         '-c:v', 'libwebp_anim',
         '-lossless', '0',
         '-compression_level', '6',
@@ -337,7 +336,7 @@ async function imageToWebp(buffer) {
   return await sharp(buffer, { animated: true })
     .rotate()
     .resize(512, 512, {
-      fit: 'contain',
+      fit: 'cover',
       background: { r: 0, g: 0, b: 0, alpha: 0 }
     })
     .webp({ quality: 82 })
@@ -625,10 +624,8 @@ let handler = async (
     const visualInfo = hasOwnVisual ? own : quoted
     const isVideo = visualInfo.kind === 'video'
 
-    if (isVideo && visualInfo.seconds > MAX_DURATION) {
-      await react('❌')
-      return send(`Video max ${MAX_DURATION} detik bung!`)
-    }
+    // Video lebih panjang otomatis dipotong oleh FFmpeg pada MAX_VISUAL
+    // dan audionya juga dibatasi MAX_DURATION agar visual/audio sinkron.
 
     const visualData = await downloadBuffer(
       visualNode,
