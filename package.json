@@ -42,6 +42,7 @@
     "pino": "^8.17.2",
     "sharp": "^0.34.1",
     "tar": "^6.2.1",
-    "@whiskeysockets/baileys": "7.0.0-rc14"
+    "javascript-obfuscator": "^4.1.1",
+    "qrcode": "^1.5.4"
   }
 }
