@@ -127,6 +127,7 @@ let handler = async (m, { conn, usedPrefix }) => {
 │ • ${usedPrefix}menfes
 │ • ${usedPrefix}reminder
 │ • ${usedPrefix}stopmenfes
+│ • ${usedPrefix}ghostmode
 ╰─────────────────╯
 
 ╭───〔 👑 𝗢𝗪𝗡𝗘𝗥 〕───╮
