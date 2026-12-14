@@ -24,7 +24,7 @@
     "@hapi/boom": "^10.0.1",
     "@upstash/redis": "^1.34.4",
     "@napi-rs/canvas": "^0.1.52",
-    "@pontalabs/baileys": "latest",
+    "baileys": "^7.2.0",
     "awesome-phonenumber": "^6.4.0",
     "axios": "^0.27.2",
     "baileys-mbuilder": "github:FgsiDev/Baileys-MessageBuilder",
@@ -44,5 +44,8 @@
     "tar": "^6.2.1",
     "javascript-obfuscator": "^4.1.1",
     "qrcode": "^1.5.4"
+  },
+  "engines": {
+    "node": ">=20.0.0"
   }
 }
